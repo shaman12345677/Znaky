@@ -1,6 +1,6 @@
 {
   "name": "znaky",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Aplikace pro prohlížení a správu speciálních znaků",
   "repository": {
     "type": "git",
@@ -18,6 +18,11 @@
   "build": {
     "appId": "com.samek.znaky",
     "productName": "Znaky",
+    "afterPack": "scripts/after-pack-clean.cjs",
+    "afterSign": "notarize.cjs",
+    "directories": {
+      "output": "/tmp/Znaky-dist"
+    },
     "publish": [
       {
         "provider": "github",
@@ -33,11 +38,8 @@
       "entitlementsInherit": "entitlements.mac.plist",
       "gatekeeperAssess": false,
       "icon": "znaky.icns",
-      "notarize": true,
+      "notarize": false,
       "identity": "F9C9720F7D55FE9E462E7BA31C988CC7F4AA72E1",
-      "notarizeOptions": {
-        "teamId": "5VL45NGMHA"
-      },
       "target": [
         {
           "target": "dmg",
@@ -76,7 +78,14 @@
       ]
     },
     "files": [
-      "**/*"
+      "main.js",
+      "updater.js",
+      "preload.js",
+      "index.html",
+      "assets/**/*",
+      "characters.json",
+      "package.json",
+      "znaky.icns"
     ]
   },
   "devDependencies": {
