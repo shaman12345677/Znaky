@@ -1,0 +1,879 @@
+[
+  {
+    "char": "©",
+    "name": "Copyright",
+    "code": "Alt + 0169",
+    "category": "Právo",
+    "altCodes": []
+  },
+  {
+    "char": "®",
+    "name": "Registrovaná ochranná známka",
+    "code": "Alt + 0174",
+    "category": "Právo",
+    "altCodes": []
+  },
+  {
+    "char": "™",
+    "name": "Ochranná známka",
+    "code": "2122 + Alt + X",
+    "category": "Právo",
+    "altCodes": []
+  },
+  {
+    "char": "✓",
+    "name": "Zaškrtnutí",
+    "code": "2713 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "✗",
+    "name": "Křížek",
+    "code": "2717 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "☺",
+    "name": "Usměvavý obličej",
+    "code": "263A + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "☹",
+    "name": "Smutný obličej",
+    "code": "2639 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "♥",
+    "name": "Srdce",
+    "code": "2665 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "♦",
+    "name": "Káry",
+    "code": "2666 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "♣",
+    "name": "Trefy",
+    "code": "2663 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "♠",
+    "name": "Piky",
+    "code": "2660 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "↑",
+    "name": "Šipka nahoru",
+    "code": "2191 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "↓",
+    "name": "Šipka dolů",
+    "code": "2193 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "←",
+    "name": "Šipka doleva",
+    "code": "2190 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "→",
+    "name": "Šipka doprava",
+    "code": "2192 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "⇧",
+    "name": "Tl. šipka nahoru",
+    "code": "21E7 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "⇩",
+    "name": "Tl. šipka dolů",
+    "code": "21E9 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "⇨",
+    "name": "Tl. šipka doprava",
+    "code": "21E8 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "⇦",
+    "name": "Tl. šipka doleva",
+    "code": "21E6 + Alt + X",
+    "category": "Šipky",
+    "altCodes": []
+  },
+  {
+    "char": "€",
+    "name": "Euro",
+    "code": "Alt + 0128",
+    "category": "Měny",
+    "altCodes": [
+      "Alt Gr + E"
+    ]
+  },
+  {
+    "char": "£",
+    "name": "Libra",
+    "code": "Alt + 0163",
+    "category": "Měny",
+    "altCodes": []
+  },
+  {
+    "char": "$",
+    "name": "Dolar",
+    "code": "Alt + 0036",
+    "category": "Měny",
+    "altCodes": [
+      "Alt Gr + ů"
+    ]
+  },
+  {
+    "char": "¥",
+    "name": "Jen",
+    "code": "Alt + 0165",
+    "category": "Měny",
+    "altCodes": []
+  },
+  {
+    "char": "¢",
+    "name": "Cent",
+    "code": "Alt + 0162",
+    "category": "Měny",
+    "altCodes": []
+  },
+  {
+    "char": "₿",
+    "name": "Bitcoin",
+    "code": "20BF + Alt + X",
+    "category": "Měny",
+    "altCodes": []
+  },
+  {
+    "char": "∞",
+    "name": "Nekonečno",
+    "code": "221E + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "≈",
+    "name": "Přibližně rovno",
+    "code": "2248 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "≠",
+    "name": "Nerovno",
+    "code": "2260 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "±",
+    "name": "Plus mínus",
+    "code": "00B1 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "×",
+    "name": "Násobení",
+    "code": "00D7 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "÷",
+    "name": "Dělení",
+    "code": "00F7 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "∑",
+    "name": "Suma",
+    "code": "2211 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "π",
+    "name": "Pí",
+    "code": "03C0 + Alt + X",
+    "category": "Matematika",
+    "altCodes": []
+  },
+  {
+    "char": "Ω",
+    "name": "Ohm",
+    "code": "03A9 + Alt + X",
+    "category": "Jednotky",
+    "altCodes": []
+  },
+  {
+    "char": "μ",
+    "name": "Mikro",
+    "code": "03BC + Alt + X",
+    "category": "Jednotky",
+    "altCodes": []
+  },
+  {
+    "char": "°",
+    "name": "Stupeň",
+    "code": "00B0 + Alt + X",
+    "category": "Jednotky",
+    "altCodes": []
+  },
+  {
+    "char": "📁",
+    "name": "Složka",
+    "code": "1F4C1 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "📅",
+    "name": "Kalendář",
+    "code": "1F4C5 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "📌",
+    "name": "Špendlík",
+    "code": "1F4CC + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🖋",
+    "name": "Pero",
+    "code": "1F58B + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🗺️",
+    "name": "Mapa světa",
+    "code": "1F5FA + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🔒",
+    "name": "Zámek",
+    "code": "1F512 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🔑",
+    "name": "Klíč",
+    "code": "1F511 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🚀",
+    "name": "Raketa",
+    "code": "1F680 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🌍",
+    "name": "Zeměkoule",
+    "code": "1F30D + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🔥",
+    "name": "Oheň",
+    "code": "1F525 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "❄️",
+    "name": "Vločka",
+    "code": "2744 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🧊",
+    "name": "Kostka ledu",
+    "code": "1F9CA + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🧠",
+    "name": "Mozek",
+    "code": "1F9E0 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "💡",
+    "name": "Žárovka",
+    "code": "1F4A1 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🎓",
+    "name": "Diplomka",
+    "code": "1F393 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🎵",
+    "name": "Nota",
+    "code": "1F3B5 + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🎯",
+    "name": "Terč",
+    "code": "1F3AF + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "📎",
+    "name": "Sponka",
+    "code": "1F4CE + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "🧪",
+    "name": "Zkumavka",
+    "code": "1F9EA + Alt + X",
+    "category": "Emoji",
+    "altCodes": []
+  },
+  {
+    "char": "⚠️",
+    "name": "Varování",
+    "code": "26A0 + Alt + X",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "⚙",
+    "name": "Ozubené kolo",
+    "code": "2699 + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "🖥",
+    "name": "Monitor",
+    "code": "1F5A5 + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "📡",
+    "name": "Satelitní anténa",
+    "code": "1F4E1 + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "🔋",
+    "name": "Baterie",
+    "code": "1F50B + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "🔌",
+    "name": "Zásuvka",
+    "code": "1F50C + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "🔧",
+    "name": "Klíč",
+    "code": "1F527 + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "🔨",
+    "name": "Kladivo",
+    "code": "1F528 + Alt + X",
+    "category": "Technické",
+    "altCodes": []
+  },
+  {
+    "char": "◼",
+    "name": "Černý čtverec",
+    "code": "25FC + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "◯",
+    "name": "Prázdný kruh",
+    "code": "25EF + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "▲",
+    "name": "Trojúhelník nahoru",
+    "code": "25B2 + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "▼",
+    "name": "Trojúhelník dolů",
+    "code": "25BC + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "◆",
+    "name": "Kosočtverec",
+    "code": "25C6 + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "■",
+    "name": "Plný čtverec",
+    "code": "25A0 + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "□",
+    "name": "Prázdný čtverec",
+    "code": "25A1 + Alt + X",
+    "category": "Tvary",
+    "altCodes": []
+  },
+  {
+    "char": "☑",
+    "name": "Zaškrtnutý rámeček",
+    "code": "2611 + Alt + X",
+    "category": "Rámečky",
+    "altCodes": []
+  },
+  {
+    "char": "☐",
+    "name": "Prázdný rámeček",
+    "code": "2610 + Alt + X",
+    "category": "Rámečky",
+    "altCodes": []
+  },
+  {
+    "char": "☒",
+    "name": "Rámeček s křížkem",
+    "code": "2612 + Alt + X",
+    "category": "Rámečky",
+    "altCodes": []
+  },
+  {
+    "char": "⛝",
+    "name": "Staniční značka",
+    "code": "26DD + Alt + X",
+    "category": "Rámečky",
+    "altCodes": []
+  },
+  {
+    "char": "▣",
+    "name": "Kruhový zaškrtnutý",
+    "code": "25A3 + Alt + X",
+    "category": "Rámečky",
+    "altCodes": []
+  },
+  {
+    "char": "á",
+    "name": "Malé A s čárkou",
+    "code": "U+00E1",
+    "category": "Přehlásky",
+    "altCodes": []
+  },
+  {
+    "char": "ä",
+    "name": "Malé A s přehláskou",
+    "code": "U+00E4",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + a",
+      "Alt + 132"
+    ]
+  },
+  {
+    "char": "ö",
+    "name": "Malé O s přehláskou",
+    "code": "U+00F6",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + o",
+      "Alt + 148"
+    ]
+  },
+  {
+    "char": "ü",
+    "name": "Malé U s přehláskou",
+    "code": "U+00FC",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + u",
+      "Alt + 129"
+    ]
+  },
+  {
+    "char": "Ä",
+    "name": "Velké A s přehláskou",
+    "code": "U+00C4",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + A",
+      "Alt + 142"
+    ]
+  },
+  {
+    "char": "Ö",
+    "name": "Velké O s přehláskou",
+    "code": "U+00D6",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + O",
+      "Alt + 153"
+    ]
+  },
+  {
+    "char": "Ü",
+    "name": "Velké U s přehláskou",
+    "code": "U+00DC",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + U",
+      "Alt + 154"
+    ]
+  },
+  {
+    "char": "é",
+    "name": "Malé E s čárkou",
+    "code": "U+00E9",
+    "category": "Přehlásky",
+    "altCodes": []
+  },
+  {
+    "char": "ë",
+    "name": "Malé E s přehláskou",
+    "code": "U+00EB",
+    "category": "Přehlásky",
+    "altCodes": [
+      "¨ + e",
+      "Alt + 137"
+    ]
+  },
+  {
+    "char": "§",
+    "name": "Paragraf",
+    "code": "U+00A7",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "©",
+    "name": "Copyright",
+    "code": "U+00A9",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "®",
+    "name": "Registrovaná ochranná známka",
+    "code": "U+00AE",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "™",
+    "name": "Ochranná známka",
+    "code": "U+2122",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "✓",
+    "name": "Zaškrtnutí",
+    "code": "U+2713",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "✗",
+    "name": "Křížek",
+    "code": "U+2717",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "★",
+    "name": "Černá hvězda",
+    "code": "U+2605",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "☆",
+    "name": "Bílá hvězda",
+    "code": "U+2606",
+    "category": "Symboly",
+    "altCodes": []
+  },
+  {
+    "char": "@",
+    "name": "Zavináč",
+    "code": "Alt + 64",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + V"
+    ]
+  },
+  {
+    "char": "#",
+    "name": "Hashtag",
+    "code": "Alt + 35",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + X"
+    ]
+  },
+  {
+    "char": "%",
+    "name": "Procento",
+    "code": "Alt + 37",
+    "category": "Speciální",
+    "altCodes": [
+      "Shift + 5"
+    ]
+  },
+  {
+    "char": "&",
+    "name": "Ampersand",
+    "code": "Alt + 38",
+    "category": "Speciální",
+    "altCodes": [
+      "Shift + 6"
+    ]
+  },
+  {
+    "char": "*",
+    "name": "Hvězdička",
+    "code": "Alt + 42",
+    "category": "Speciální",
+    "altCodes": [
+      "Shift + ="
+    ]
+  },
+  {
+    "char": "~",
+    "name": "Vlnovka",
+    "code": "Alt + 126",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + 1"
+    ]
+  },
+  {
+    "char": "^",
+    "name": "Stříška",
+    "code": "Alt + 94",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + 2",
+      "Shift + ˇ"
+    ]
+  },
+  {
+    "char": "_",
+    "name": "Podtržítko",
+    "code": "Alt + 95",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "=",
+    "name": "Rovná se",
+    "code": "Alt + 61",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "+",
+    "name": "Plus",
+    "code": "Alt + 43",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "-",
+    "name": "Mínus",
+    "code": "Alt + 45",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "/",
+    "name": "Lomítko",
+    "code": "Alt + 47",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "\\",
+    "name": "Zpětné lomítko",
+    "code": "Alt + 92",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + Q"
+    ]
+  },
+  {
+    "char": "|",
+    "name": "Svislítko",
+    "code": "Alt + 124",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + W"
+    ]
+  },
+  {
+    "char": "\"",
+    "name": "Dvojitá uvozovka",
+    "code": "Alt + 34",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "'",
+    "name": "Apostrof",
+    "code": "Alt + 39",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "`",
+    "name": "Zpětný apostrof",
+    "code": "Alt + 96",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + ="
+    ]
+  },
+  {
+    "char": "¿",
+    "name": "Obrácený otazník",
+    "code": "Alt + 168",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "¡",
+    "name": "Obrácený vykřičník",
+    "code": "Alt + 173",
+    "category": "Speciální",
+    "altCodes": []
+  },
+  {
+    "char": "{",
+    "name": "Složená závorka otevřená",
+    "code": "Alt + 123",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + B"
+    ]
+  },
+  {
+    "char": "}",
+    "name": "Složená závorka zavřená",
+    "code": "Alt + 125",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + N"
+    ]
+  },
+  {
+    "char": "[",
+    "name": "Hranatá závorka otevřená",
+    "code": "Alt + 91",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + F"
+    ]
+  },
+  {
+    "char": "]",
+    "name": "Hranatá závorka zavřená",
+    "code": "Alt + 93",
+    "category": "Speciální",
+    "altCodes": [
+      "Alt Gr + G"
+    ]
+  },
+  {
+    "char": "<",
+    "name": "Menší než",
+    "code": "Alt + 60",
+    "category": "Speciální",
+    "altCodes": [
+      "Shift + ,"
+    ]
+  },
+  {
+    "char": ">",
+    "name": "Větší než",
+    "code": "Alt + 62",
+    "category": "Speciální",
+    "altCodes": [
+      "Shift + ."
+    ]
+  }
+]

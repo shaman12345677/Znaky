@@ -1,0 +1,88 @@
+{
+  "name": "znaky",
+  "version": "1.0.0",
+  "description": "Aplikace pro prohlížení a správu speciálních znaků",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shaman12345677/Znaky.git"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "author": "Tomáš Samek",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder -mw --x64 --arm64"
+  },
+  "build": {
+    "appId": "com.samek.znaky",
+    "productName": "Znaky",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "shaman12345677",
+        "repo": "Znaky",
+        "releaseType": "release"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.utilities",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.plist",
+      "gatekeeperAssess": false,
+      "icon": "znaky.icns",
+      "notarize": true,
+      "identity": "F9C9720F7D55FE9E462E7BA31C988CC7F4AA72E1",
+      "notarizeOptions": {
+        "teamId": "5VL45NGMHA"
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Znaky-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "files": [
+      "**/*"
+    ]
+  },
+  "devDependencies": {
+    "@electron/notarize": "^2.1.0",
+    "dotenv": "^16.0.3",
+    "electron": "^27.3.11",
+    "electron-builder": "^24.13.3"
+  }
+}
