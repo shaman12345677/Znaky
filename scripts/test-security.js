@@ -15,6 +15,8 @@ const {
   isRateLimitResponse,
   formatRateLimitMessage,
   releaseDownloadUrl,
+  resolveRedirectLocation,
+  tagFromReleasesUrl,
 } = require('../update-allowlist');
 const { assertSafeZipEntry, listZipEntries } = require('./safe-unzip.cjs');
 
@@ -104,6 +106,32 @@ const rlMsg = formatRateLimitMessage(403, {
 assert.ok(/rate limit/i.test(rlMsg));
 assert.ok(!/auth selhala/i.test(rlMsg));
 assert.ok(/Europe\/Prague/.test(rlMsg));
+
+// 302 Location z /releases/latest → tag (nesmí se brát jako chyba)
+const redirected = resolveRedirectLocation(
+  302,
+  { location: 'https://github.com/shaman12345677/Znaky/releases/tag/v1.0.3' },
+  'https://github.com/shaman12345677/Znaky/releases/latest',
+);
+assert.equal(
+  redirected,
+  'https://github.com/shaman12345677/Znaky/releases/tag/v1.0.3',
+);
+assert.equal(tagFromReleasesUrl(redirected), 'v1.0.3');
+assert.equal(
+  resolveRedirectLocation(200, { location: 'https://example.com' }, 'https://github.com/x'),
+  null,
+);
+assert.equal(
+  tagFromReleasesUrl(
+    resolveRedirectLocation(
+      302,
+      { Location: '/shaman12345677/Znaky/releases/tag/v1.0.4' },
+      'https://github.com/shaman12345677/Znaky/releases/latest',
+    ),
+  ),
+  'v1.0.4',
+);
 
 // --- zip-slip ---
 const dest = path.join(__dirname, '..', 'tmp-safe-unzip-test');

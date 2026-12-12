@@ -53,6 +53,42 @@ function formatRateLimitMessage(statusCode, headers) {
   return `GitHub API rate limit (HTTP ${statusCode}, anonymně max 60/h na IP).${when} Zkusím fallback bez API.`;
 }
 
+const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
+
+function headerLocation(headers) {
+  if (!headers) return null;
+  const raw = headers.location ?? headers.Location;
+  if (Array.isArray(raw)) return raw[0] || null;
+  return raw || null;
+}
+
+/** Vrátí absolutní URL dalšího hopu, nebo null když to není redirect. */
+function resolveRedirectLocation(statusCode, headers, currentUrl) {
+  if (!REDIRECT_CODES.has(Number(statusCode))) return null;
+  const loc = headerLocation(headers);
+  if (!loc) return null;
+  try {
+    return new URL(loc, currentUrl).href;
+  } catch {
+    return null;
+  }
+}
+
+/** Tag z URL typu …/releases/tag/v1.0.3 nebo přímo z Location redirectu. */
+function tagFromReleasesUrl(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error(`Neplatná release URL: ${rawUrl}`);
+  }
+  const m = url.pathname.match(/\/releases\/tag\/([^/]+)\/?$/);
+  if (!m) {
+    throw new Error(`Nepodařilo se zjistit tag z ${url.href}`);
+  }
+  return decodeURIComponent(m[1]);
+}
+
 /** Povolení hostitelé pro stahování aktualizací (GitHub Releases CDN). */
 const ALLOWED_UPDATE_HOSTS = new Set([
   'github.com',
@@ -186,6 +222,10 @@ module.exports = {
   resetFromHeaders,
   isRateLimitResponse,
   formatRateLimitMessage,
+  REDIRECT_CODES,
+  headerLocation,
+  resolveRedirectLocation,
+  tagFromReleasesUrl,
   ALLOWED_UPDATE_HOSTS,
   EXPECTED_TEAM_ID,
   EXPECTED_BUNDLE_ID,

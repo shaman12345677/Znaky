@@ -18,6 +18,8 @@ const {
   releaseDownloadUrl,
   isRateLimitResponse,
   formatRateLimitMessage,
+  resolveRedirectLocation,
+  tagFromReleasesUrl,
   assertAllowedUrl,
   assertSafeAssetName,
   parseSHA256Sums,
@@ -27,7 +29,7 @@ const {
   pickMacAsset,
 } = require('./update-allowlist');
 
-const USER_AGENT = 'Znaky-UpdateCheck/1.0.3';
+const USER_AGENT = 'Znaky-UpdateCheck/1.0.4';
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 let configured = false;
@@ -118,31 +120,50 @@ function rateLimitError(statusCode, headers) {
 
 /**
  * Veřejný GitHub fetch bez ambient tokenu.
+ * Redirecty (301/302/…) se následují — nikdy je nehlásíme jako chybu.
  * 403/429 + remaining 0 → RATE_LIMIT (ne „auth“).
  * Jiný 401/403 → jedna anonymní retry, pak chyba.
  */
 async function githubData(rawUrl, accept) {
-  let res = await requestOnce(rawUrl, { accept });
-  const bodyText = res.body.toString('utf8');
-  if (isRateLimitResponse(res.statusCode, res.headers, bodyText)) {
-    throw rateLimitError(res.statusCode, res.headers);
-  }
-  if (res.statusCode === 401 || res.statusCode === 403) {
-    res = await requestOnce(rawUrl, { accept });
-    const retryText = res.body.toString('utf8');
-    if (isRateLimitResponse(res.statusCode, res.headers, retryText)) {
+  let current = rawUrl;
+  for (let hop = 0; hop < 8; hop += 1) {
+    assertAllowedUrl(current, 'request');
+    let res = await requestOnce(current, { accept });
+    const next = resolveRedirectLocation(res.statusCode, res.headers, current);
+    if (next) {
+      assertAllowedUrl(next, 'redirect');
+      current = next;
+      continue;
+    }
+
+    const bodyText = res.body.toString('utf8');
+    if (isRateLimitResponse(res.statusCode, res.headers, bodyText)) {
       throw rateLimitError(res.statusCode, res.headers);
     }
     if (res.statusCode === 401 || res.statusCode === 403) {
-      throw new Error(
-        `GitHub odpověděl HTTP ${res.statusCode}. Repozitář je veřejný — updater nepoužívá token.`,
-      );
+      res = await requestOnce(current, { accept });
+      const retryNext = resolveRedirectLocation(res.statusCode, res.headers, current);
+      if (retryNext) {
+        assertAllowedUrl(retryNext, 'redirect');
+        current = retryNext;
+        continue;
+      }
+      const retryText = res.body.toString('utf8');
+      if (isRateLimitResponse(res.statusCode, res.headers, retryText)) {
+        throw rateLimitError(res.statusCode, res.headers);
+      }
+      if (res.statusCode === 401 || res.statusCode === 403) {
+        throw new Error(
+          `GitHub odpověděl HTTP ${res.statusCode}. Repozitář je veřejný — updater nepoužívá token.`,
+        );
+      }
     }
+    if (res.statusCode !== 200) {
+      throw new Error(`GitHub odpověděl ${res.statusCode} při načítání release.`);
+    }
+    return res.body;
   }
-  if (res.statusCode !== 200) {
-    throw new Error(`GitHub odpověděl ${res.statusCode} při načítání release.`);
-  }
-  return res.body;
+  throw new Error('Příliš mnoho redirectů při načítání release.');
 }
 
 function downloadToFile(rawUrl, destPath) {
@@ -241,39 +262,46 @@ async function fetchSHA256SumsText(url) {
 }
 
 /**
- * Bez API: /releases/latest → redirect na /releases/tag/vX.Y.Z
+ * Bez API: /releases/latest → 302 Location …/releases/tag/vX.Y.Z
+ * 302 se NIKDY nehlásí jako chyba — čte se Location (nebo se redirect následuje).
  */
 async function resolveLatestTagViaHtml() {
   let current = RELEASES_LATEST_HTML;
   for (let i = 0; i < 8; i += 1) {
     assertAllowedUrl(current, 'releases/latest');
-    const res = await requestOnce(current, {
-      method: 'HEAD',
-      accept: 'text/html',
-    });
-    if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-      current = new URL(res.headers.location, current).href;
-      continue;
+
+    let res = await requestOnce(current, { method: 'HEAD', accept: 'text/html' });
+    let next = resolveRedirectLocation(res.statusCode, res.headers, current);
+
+    // HEAD někdy Location nevrátí / 405 — zkus GET.
+    if (
+      !next &&
+      (res.statusCode === 405 ||
+        res.statusCode === 403 ||
+        res.statusCode === 302 ||
+        res.statusCode === 301)
+    ) {
+      res = await requestOnce(current, { method: 'GET', accept: 'text/html' });
+      next = resolveRedirectLocation(res.statusCode, res.headers, current);
     }
-    // Některé CDN/GitHub HEAD odmítnou — zkus GET a nečti tělo dlouho (už máme status).
-    if (res.statusCode === 405 || res.statusCode === 403) {
-      const getRes = await requestOnce(current, { method: 'GET', accept: 'text/html' });
-      if ([301, 302, 303, 307, 308].includes(getRes.statusCode) && getRes.headers.location) {
-        current = new URL(getRes.headers.location, current).href;
+
+    if (next) {
+      assertAllowedUrl(next, 'redirect');
+      // Typický případ: Location už je /releases/tag/v1.0.x — hotovo bez dalšího hopu.
+      try {
+        return tagFromReleasesUrl(next);
+      } catch {
+        current = next;
         continue;
       }
-      if (getRes.statusCode === 200) break;
-      throw new Error(`Nelze načíst releases/latest (HTTP ${getRes.statusCode}).`);
     }
-    if (res.statusCode === 200) break;
+
+    if (res.statusCode === 200) {
+      return tagFromReleasesUrl(current);
+    }
     throw new Error(`Nelze načíst releases/latest (HTTP ${res.statusCode}).`);
   }
-  const finalUrl = assertAllowedUrl(current, 'release tag');
-  const m = finalUrl.pathname.match(/\/releases\/tag\/([^/]+)\/?$/);
-  if (!m) {
-    throw new Error(`Nepodařilo se zjistit tag z ${finalUrl.href}`);
-  }
-  return decodeURIComponent(m[1]);
+  throw new Error('Příliš mnoho redirectů při zjišťování latest tagu.');
 }
 
 function offerFromHashes(tag, hashes) {
@@ -376,31 +404,26 @@ async function lookupOffer({ bypassCache = false } = {}) {
     }
   }
 
-  let apiError = null;
-  try {
-    const offer = await lookupOfferViaApi();
-    memoryCache = { at: Date.now(), offer };
-    saveDiskCache({ offer });
-    return offer;
-  } catch (err) {
-    apiError = err;
-    console.warn('[updater] API selhalo, zkouším HTML/download fallback:', err.message || err);
-  }
-
+  // Primárně bez API (HTML redirect + releases/download) — nebere rate limit 60/h.
+  let htmlError = null;
   try {
     const offer = await lookupOfferViaHtmlFallback();
     memoryCache = { at: Date.now(), offer };
     saveDiskCache({ offer });
     return offer;
-  } catch (fallbackErr) {
-    // Když máme ještě platnou starší cache mimo TTL? — ne, TTL už vypršela.
-    if (apiError?.code === 'RATE_LIMIT') {
-      throw new Error(
-        `${apiError.message}\nFallback také selhal: ${fallbackErr.message || fallbackErr}`,
-      );
-    }
+  } catch (err) {
+    htmlError = err;
+    console.warn('[updater] HTML/download selhalo, zkouším API:', err.message || err);
+  }
+
+  try {
+    const offer = await lookupOfferViaApi();
+    memoryCache = { at: Date.now(), offer };
+    saveDiskCache({ offer });
+    return offer;
+  } catch (apiErr) {
     throw new Error(
-      `Kontrola aktualizace selhala.\nAPI: ${apiError?.message || apiError}\nFallback: ${fallbackErr.message || fallbackErr}`,
+      `Kontrola aktualizace selhala.\nBez API: ${htmlError?.message || htmlError}\nAPI: ${apiErr.message || apiErr}`,
     );
   }
 }
