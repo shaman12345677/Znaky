@@ -13,7 +13,8 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder -mw --x64 --arm64"
+    "dist": "electron-builder -mw --x64 --arm64",
+    "test:security": "node --check main.js && node --check update-allowlist.js && node --check preload.js && node --check characters-validate.js && node --check notarize.cjs && node scripts/test-security.js"
   },
   "build": {
     "appId": "com.samek.znaky",
@@ -39,7 +40,6 @@
       "gatekeeperAssess": false,
       "icon": "znaky.icns",
       "notarize": false,
-      "identity": "F9C9720F7D55FE9E462E7BA31C988CC7F4AA72E1",
       "target": [
         {
           "target": "dmg",
@@ -80,7 +80,9 @@
     "files": [
       "main.js",
       "updater.js",
+      "update-allowlist.js",
       "preload.js",
+      "characters-validate.js",
       "index.html",
       "assets/**/*",
       "characters.json",
@@ -89,9 +91,17 @@
     ]
   },
   "devDependencies": {
-    "@electron/notarize": "^2.1.0",
-    "dotenv": "^16.0.3",
-    "electron": "^27.3.11",
-    "electron-builder": "^24.13.3"
+    "@electron/notarize": "^3.1.2",
+    "dotenv": "^16.4.7",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "tar": "^8.1.7",
+    "cross-spawn": "^7.0.6",
+    "form-data": "^4.0.4",
+    "builder-util-runtime": "^9.7.0",
+    "@xmldom/xmldom": "^0.9.8",
+    "js-yaml": "^4.3.3"
   }
 }

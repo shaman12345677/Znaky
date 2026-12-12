@@ -1,20 +1,72 @@
-const { app, dialog, Menu, MenuItem } = require('electron');
-const { autoUpdater } = require('electron-updater');
+const { app, dialog, Menu, MenuItem, shell } = require('electron');
+const { execFileSync } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const {
+  UPDATE_OWNER,
+  UPDATE_REPO,
+  RELEASES_URL,
+  ALLOWED_UPDATE_HOSTS,
+  assertAllowedUrl,
+  assertAllowedUpdateInfo,
+} = require('./update-allowlist');
 
-const RELEASES_URL = 'https://github.com/shaman12345677/Znaky/releases';
-
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = true;
+let autoUpdater;
+function getAutoUpdater() {
+  if (!autoUpdater) {
+    ({ autoUpdater } = require('electron-updater'));
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.allowDowngrade = false;
+    autoUpdater.allowPrerelease = false;
+  }
+  return autoUpdater;
+}
 
 let configured = false;
 let manualCheck = false;
+
+function verifyDownloadedUpdate() {
+  if (process.platform !== 'darwin') return;
+  try {
+    const appPath = app.getAppPath();
+    let bundle = appPath;
+    if (bundle.includes('.app/')) {
+      bundle = bundle.slice(0, bundle.indexOf('.app/') + 4);
+    }
+    if (fs.existsSync(bundle) && bundle.endsWith('.app')) {
+      execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], {
+        stdio: 'pipe',
+      });
+    }
+  } catch (err) {
+    throw new Error(
+      `Ověření podpisu aplikace selhalo: ${err.message || err}`,
+    );
+  }
+}
 
 function setupAutoUpdater() {
   if (configured) return;
   configured = true;
   if (!app.isPackaged) return;
 
-  autoUpdater.on('update-available', (info) => {
+  const updater = getAutoUpdater();
+  updater.setFeedURL({
+    provider: 'github',
+    owner: UPDATE_OWNER,
+    repo: UPDATE_REPO,
+  });
+
+  updater.on('update-available', (info) => {
+    try {
+      assertAllowedUpdateInfo(info);
+    } catch (err) {
+      console.error('[updater] odmítnuta update info:', err);
+      dialog.showErrorBox('Aktualizace odmítnuta', err.message || String(err));
+      return;
+    }
+
     const version = info?.version || '?';
     const canInstall = process.platform === 'darwin';
     dialog
@@ -31,12 +83,24 @@ function setupAutoUpdater() {
       })
       .then((result) => {
         if (result.response !== 0) return;
-        if (canInstall) autoUpdater.downloadUpdate();
-        else require('electron').shell.openExternal(`${RELEASES_URL}/latest`);
+        if (canInstall) {
+          updater.downloadUpdate().catch((err) => {
+            console.error('[updater]', err);
+            dialog.showErrorBox('Chyba stahování', err.message || String(err));
+          });
+        } else {
+          const url = `${RELEASES_URL}/latest`;
+          try {
+            assertAllowedUrl(url, 'releases');
+            shell.openExternal(url);
+          } catch (err) {
+            dialog.showErrorBox('Odkaz odmítnut', err.message || String(err));
+          }
+        }
       });
   });
 
-  autoUpdater.on('update-not-available', () => {
+  updater.on('update-not-available', () => {
     if (!manualCheck) return;
     manualCheck = false;
     dialog.showMessageBox({
@@ -48,7 +112,14 @@ function setupAutoUpdater() {
     });
   });
 
-  autoUpdater.on('update-downloaded', () => {
+  updater.on('update-downloaded', () => {
+    try {
+      verifyDownloadedUpdate();
+    } catch (err) {
+      console.error('[updater]', err);
+      dialog.showErrorBox('Aktualizace odmítnuta', err.message || String(err));
+      return;
+    }
     dialog
       .showMessageBox({
         type: 'info',
@@ -57,10 +128,10 @@ function setupAutoUpdater() {
         detail: 'Aplikace se teď restartuje a nainstaluje novou verzi.',
         buttons: ['OK'],
       })
-      .then(() => autoUpdater.quitAndInstall());
+      .then(() => updater.quitAndInstall());
   });
 
-  autoUpdater.on('error', (err) => {
+  updater.on('error', (err) => {
     console.error('[updater]', err);
     if (!manualCheck) return;
     manualCheck = false;
@@ -75,7 +146,7 @@ function scheduleUpdateCheck(delayMs = 5000) {
   if (!app.isPackaged) return;
   setTimeout(() => {
     manualCheck = false;
-    autoUpdater.checkForUpdates().catch((err) => console.error('[updater]', err));
+    getAutoUpdater().checkForUpdates().catch((err) => console.error('[updater]', err));
   }, delayMs);
 }
 
@@ -90,7 +161,7 @@ function checkForUpdatesManual() {
     return;
   }
   manualCheck = true;
-  autoUpdater.checkForUpdates().catch((err) => {
+  getAutoUpdater().checkForUpdates().catch((err) => {
     manualCheck = false;
     dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
   });
@@ -116,4 +187,9 @@ module.exports = {
   scheduleUpdateCheck,
   checkForUpdatesManual,
   addUpdateMenu,
+  assertAllowedUrl,
+  assertAllowedUpdateInfo,
+  ALLOWED_UPDATE_HOSTS,
+  UPDATE_OWNER,
+  UPDATE_REPO,
 };
