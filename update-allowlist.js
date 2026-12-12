@@ -5,6 +5,53 @@ const UPDATE_REPO = 'Znaky';
 const UPDATE_REPO_FULL = `${UPDATE_OWNER}/${UPDATE_REPO}`;
 const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO_FULL}/releases/latest`;
 const RELEASES_URL = `https://github.com/${UPDATE_REPO_FULL}/releases`;
+const RELEASES_LATEST_HTML = `${RELEASES_URL}/latest`;
+
+function releaseDownloadUrl(tag, fileName) {
+  const t = String(tag || '').startsWith('v') ? String(tag) : `v${tag}`;
+  return `${RELEASES_URL}/download/${t}/${fileName}`;
+}
+
+function remainingFromHeaders(headers) {
+  const raw = headers?.['x-ratelimit-remaining'] ?? headers?.['X-RateLimit-Remaining'];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function resetFromHeaders(headers) {
+  const raw = headers?.['x-ratelimit-reset'] ?? headers?.['X-RateLimit-Reset'];
+  if (!raw) return null;
+  const sec = Number(raw);
+  if (!Number.isFinite(sec)) return null;
+  return new Date(sec * 1000);
+}
+
+/** 429, nebo 403 s `x-ratelimit-remaining: 0` (anonymní API kvóta 60/h). */
+function isRateLimitResponse(statusCode, headers, bodyText = '') {
+  if (statusCode === 429) return true;
+  if (statusCode !== 403) return false;
+  if (remainingFromHeaders(headers) === 0) return true;
+  const text = String(bodyText || '').toLowerCase();
+  return text.includes('rate limit') || text.includes('api rate limit exceeded');
+}
+
+function formatRateLimitMessage(statusCode, headers) {
+  const reset = resetFromHeaders(headers);
+  let when = '';
+  if (reset && !Number.isNaN(reset.getTime())) {
+    when = ` Limit se obnoví kolem ${reset.toLocaleString('cs-CZ', {
+      timeZone: 'Europe/Prague',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+    })} (Europe/Prague).`;
+  }
+  return `GitHub API rate limit (HTTP ${statusCode}, anonymně max 60/h na IP).${when} Zkusím fallback bez API.`;
+}
 
 /** Povolení hostitelé pro stahování aktualizací (GitHub Releases CDN). */
 const ALLOWED_UPDATE_HOSTS = new Set([
@@ -133,6 +180,12 @@ module.exports = {
   UPDATE_REPO_FULL,
   RELEASES_API,
   RELEASES_URL,
+  RELEASES_LATEST_HTML,
+  releaseDownloadUrl,
+  remainingFromHeaders,
+  resetFromHeaders,
+  isRateLimitResponse,
+  formatRateLimitMessage,
   ALLOWED_UPDATE_HOSTS,
   EXPECTED_TEAM_ID,
   EXPECTED_BUNDLE_ID,

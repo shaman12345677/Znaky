@@ -12,6 +12,9 @@ const {
   pickMacAsset,
   ALLOWED_UPDATE_HOSTS,
   stripVersion,
+  isRateLimitResponse,
+  formatRateLimitMessage,
+  releaseDownloadUrl,
 } = require('../update-allowlist');
 const { assertSafeZipEntry, listZipEntries } = require('./safe-unzip.cjs');
 
@@ -85,6 +88,22 @@ const picked = pickMacAsset(
   'arm64',
 );
 assert.equal(picked.name, 'Znaky-1.0.2-macos-arm64-notarized.zip');
+
+assert.equal(
+  releaseDownloadUrl('v1.0.2', 'SHA256SUMS'),
+  'https://github.com/shaman12345677/Znaky/releases/download/v1.0.2/SHA256SUMS',
+);
+assert.ok(isRateLimitResponse(429, {}));
+assert.ok(isRateLimitResponse(403, { 'x-ratelimit-remaining': '0' }));
+assert.ok(!isRateLimitResponse(403, { 'x-ratelimit-remaining': '12' }));
+assert.ok(isRateLimitResponse(403, {}, 'API rate limit exceeded'));
+const rlMsg = formatRateLimitMessage(403, {
+  'x-ratelimit-remaining': '0',
+  'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600),
+});
+assert.ok(/rate limit/i.test(rlMsg));
+assert.ok(!/auth selhala/i.test(rlMsg));
+assert.ok(/Europe\/Prague/.test(rlMsg));
 
 // --- zip-slip ---
 const dest = path.join(__dirname, '..', 'tmp-safe-unzip-test');

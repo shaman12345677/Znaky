@@ -11,8 +11,13 @@ const { execFileSync } = require('child_process');
 const {
   RELEASES_API,
   RELEASES_URL,
+  RELEASES_LATEST_HTML,
+  UPDATE_REPO_FULL,
   EXPECTED_TEAM_ID,
   EXPECTED_BUNDLE_ID,
+  releaseDownloadUrl,
+  isRateLimitResponse,
+  formatRateLimitMessage,
   assertAllowedUrl,
   assertSafeAssetName,
   parseSHA256Sums,
@@ -22,24 +27,56 @@ const {
   pickMacAsset,
 } = require('./update-allowlist');
 
-const USER_AGENT = 'Znaky-UpdateCheck/1.0';
+const USER_AGENT = 'Znaky-UpdateCheck/1.0.3';
+const CACHE_TTL_MS = 30 * 60 * 1000;
 
 let configured = false;
 let busy = false;
+let memoryCache = null; // { at, offer|null, tag }
 
 function publicHeaders(accept) {
   return {
     'User-Agent': USER_AGENT,
     Accept: accept,
-    // Explicitně bez Authorization — ambient GH_TOKEN/GITHUB_TOKEN u veřejného repa dělá 401.
   };
+}
+
+function cachePath() {
+  try {
+    return path.join(app.getPath('userData'), 'update-cache.json');
+  } catch {
+    return null;
+  }
+}
+
+function loadDiskCache() {
+  const p = cachePath();
+  if (!p || !fs.existsSync(p)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (!raw || !raw.at) return null;
+    if (Date.now() - Number(raw.at) > CACHE_TTL_MS) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function saveDiskCache(payload) {
+  const p = cachePath();
+  if (!p) return;
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify({ ...payload, at: Date.now() }, null, 2), 'utf8');
+  } catch {
+    /* ignore */
+  }
 }
 
 function requestOnce(rawUrl, { accept, method = 'GET' } = {}) {
   const url = assertAllowedUrl(rawUrl, 'request');
   const lib = url.protocol === 'https:' ? https : http;
   const headers = publicHeaders(accept || 'application/vnd.github+json');
-  // Nikdy neposílej Authorization (ani z env).
   delete headers.Authorization;
   delete headers.authorization;
 
@@ -61,7 +98,7 @@ function requestOnce(rawUrl, { accept, method = 'GET' } = {}) {
             statusCode: res.statusCode || 0,
             headers: res.headers,
             body: Buffer.concat(chunks),
-            url: res.url || rawUrl,
+            url: rawUrl,
           });
         });
       },
@@ -71,16 +108,34 @@ function requestOnce(rawUrl, { accept, method = 'GET' } = {}) {
   });
 }
 
+function rateLimitError(statusCode, headers) {
+  const err = new Error(formatRateLimitMessage(statusCode, headers));
+  err.code = 'RATE_LIMIT';
+  err.statusCode = statusCode;
+  err.headers = headers;
+  return err;
+}
+
 /**
- * Veřejný GitHub fetch: žádný ambient token; při 401/403 retry anonymně.
+ * Veřejný GitHub fetch bez ambient tokenu.
+ * 403/429 + remaining 0 → RATE_LIMIT (ne „auth“).
+ * Jiný 401/403 → jedna anonymní retry, pak chyba.
  */
 async function githubData(rawUrl, accept) {
   let res = await requestOnce(rawUrl, { accept });
+  const bodyText = res.body.toString('utf8');
+  if (isRateLimitResponse(res.statusCode, res.headers, bodyText)) {
+    throw rateLimitError(res.statusCode, res.headers);
+  }
   if (res.statusCode === 401 || res.statusCode === 403) {
     res = await requestOnce(rawUrl, { accept });
+    const retryText = res.body.toString('utf8');
+    if (isRateLimitResponse(res.statusCode, res.headers, retryText)) {
+      throw rateLimitError(res.statusCode, res.headers);
+    }
     if (res.statusCode === 401 || res.statusCode === 403) {
       throw new Error(
-        `GitHub auth selhala (HTTP ${res.statusCode}). Repozitář je veřejný — updater nepoužívá token. Zkontroluj síť / rate limit.`,
+        `GitHub odpověděl HTTP ${res.statusCode}. Repozitář je veřejný — updater nepoužívá token.`,
       );
     }
   }
@@ -120,21 +175,22 @@ function downloadToFile(rawUrl, destPath) {
               reject(new Error('Příliš mnoho redirectů při stahování.'));
               return;
             }
-            start(res.headers.location, redirectsLeft - 1);
+            const next = new URL(res.headers.location, urlString).href;
+            start(next, redirectsLeft - 1);
+            return;
+          }
+          if (isRateLimitResponse(code, res.headers)) {
+            res.resume();
+            reject(rateLimitError(code, res.headers));
             return;
           }
           if (code === 401 || code === 403) {
             res.resume();
-            // Retry anonymně jednou od původní URL.
             if (redirectsLeft >= 5) {
               start(rawUrl, 4);
               return;
             }
-            reject(
-              new Error(
-                `Stažení selhalo (HTTP ${code}). Updater nepoužívá token — zkontroluj síť / rate limit.`,
-              ),
-            );
+            reject(new Error(`Stažení selhalo (HTTP ${code}).`));
             return;
           }
           if (code < 200 || code >= 300) {
@@ -156,36 +212,83 @@ function downloadToFile(rawUrl, destPath) {
 
 function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
-  const data = fs.readFileSync(filePath);
-  hash.update(data);
+  hash.update(fs.readFileSync(filePath));
   return hash.digest('hex');
 }
 
-async function loadSHA256Sums(assets) {
-  const sums = (assets || []).find((a) => String(a.name || '').toUpperCase() === 'SHA256SUMS');
-  if (!sums) {
-    throw new Error('Release postrádá soubor SHA256SUMS. Bez něj update odmítám.');
-  }
-  const url = sums.browser_download_url;
+async function fetchSHA256SumsText(url) {
   assertAllowedUrl(url, 'SHA256SUMS');
-  const body = await githubData(url, 'application/octet-stream');
-  const text = body.toString('utf8');
-  const parsed = parseSHA256Sums(text);
-  if (!Object.keys(parsed).length) {
-    throw new Error('SHA256SUMS je prázdný nebo ve špatném formátu.');
+  // Prefer download přes github.com (ne API) — nebere API kvótu.
+  const tmp = path.join(
+    app.getPath('temp'),
+    `znaky-sha256sums-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`,
+  );
+  try {
+    await downloadToFile(url, tmp);
+    const text = fs.readFileSync(tmp, 'utf8');
+    const parsed = parseSHA256Sums(text);
+    if (!Object.keys(parsed).length) {
+      throw new Error('SHA256SUMS je prázdný nebo ve špatném formátu.');
+    }
+    return { text, parsed };
+  } finally {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
   }
-  return parsed;
 }
 
-async function lookupOffer() {
-  const body = await githubData(RELEASES_API, 'application/vnd.github+json');
-  const release = JSON.parse(body.toString('utf8'));
-  const tagVersion = stripVersion(release.tag_name);
+/**
+ * Bez API: /releases/latest → redirect na /releases/tag/vX.Y.Z
+ */
+async function resolveLatestTagViaHtml() {
+  let current = RELEASES_LATEST_HTML;
+  for (let i = 0; i < 8; i += 1) {
+    assertAllowedUrl(current, 'releases/latest');
+    const res = await requestOnce(current, {
+      method: 'HEAD',
+      accept: 'text/html',
+    });
+    if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+      current = new URL(res.headers.location, current).href;
+      continue;
+    }
+    // Některé CDN/GitHub HEAD odmítnou — zkus GET a nečti tělo dlouho (už máme status).
+    if (res.statusCode === 405 || res.statusCode === 403) {
+      const getRes = await requestOnce(current, { method: 'GET', accept: 'text/html' });
+      if ([301, 302, 303, 307, 308].includes(getRes.statusCode) && getRes.headers.location) {
+        current = new URL(getRes.headers.location, current).href;
+        continue;
+      }
+      if (getRes.statusCode === 200) break;
+      throw new Error(`Nelze načíst releases/latest (HTTP ${getRes.statusCode}).`);
+    }
+    if (res.statusCode === 200) break;
+    throw new Error(`Nelze načíst releases/latest (HTTP ${res.statusCode}).`);
+  }
+  const finalUrl = assertAllowedUrl(current, 'release tag');
+  const m = finalUrl.pathname.match(/\/releases\/tag\/([^/]+)\/?$/);
+  if (!m) {
+    throw new Error(`Nepodařilo se zjistit tag z ${finalUrl.href}`);
+  }
+  return decodeURIComponent(m[1]);
+}
+
+function offerFromHashes(tag, hashes) {
+  const tagVersion = stripVersion(tag);
   const current = app.getVersion();
   if (compareVersions(current, tagVersion) >= 0) return null;
 
-  const hashes = await loadSHA256Sums(release.assets || []);
-  const asset = pickMacAsset(release.assets || [], currentArch());
+  const assets = Object.keys(hashes)
+    .filter((name) => name.toUpperCase() !== 'SHA256SUMS')
+    .filter((name, i, arr) => arr.indexOf(name) === i)
+    .map((name) => ({
+      name,
+      browser_download_url: releaseDownloadUrl(tag, name),
+    }));
+  const asset = pickMacAsset(assets, currentArch());
   if (!asset) {
     throw new Error(
       `Je dostupná verze ${tagVersion}, ale release nemá vhodný macOS asset (notarizovaný .zip/.dmg, ideálně arm64).`,
@@ -202,7 +305,104 @@ async function lookupOffer() {
     name: asset.name,
     url: asset.browser_download_url,
     sha256: expected,
+    tag: String(tag).startsWith('v') ? String(tag) : `v${tag}`,
   };
+}
+
+async function lookupOfferViaApi() {
+  const body = await githubData(RELEASES_API, 'application/vnd.github+json');
+  const release = JSON.parse(body.toString('utf8'));
+  const tag = release.tag_name;
+  const tagVersion = stripVersion(tag);
+  const current = app.getVersion();
+  if (compareVersions(current, tagVersion) >= 0) return null;
+
+  const sumsAsset = (release.assets || []).find(
+    (a) => String(a.name || '').toUpperCase() === 'SHA256SUMS',
+  );
+  if (!sumsAsset?.browser_download_url) {
+    throw new Error('Release postrádá soubor SHA256SUMS. Bez něj update odmítám.');
+  }
+  // Stahuj SHA256SUMS přes github.com download URL (ne API blob) — šetří kvótu.
+  const sumsUrl = releaseDownloadUrl(tag, 'SHA256SUMS');
+  let hashes;
+  try {
+    hashes = (await fetchSHA256SumsText(sumsUrl)).parsed;
+  } catch {
+    hashes = (await fetchSHA256SumsText(sumsAsset.browser_download_url)).parsed;
+  }
+
+  const asset = pickMacAsset(release.assets || [], currentArch());
+  if (!asset) {
+    throw new Error(
+      `Je dostupná verze ${tagVersion}, ale release nemá vhodný macOS asset (notarizovaný .zip/.dmg, ideálně arm64).`,
+    );
+  }
+  assertSafeAssetName(asset.name);
+  const expected = hashes[asset.name] || hashes[String(asset.name).toLowerCase()];
+  if (!expected) {
+    throw new Error(`Je dostupná verze ${tagVersion}, ale chybí SHA256SUMS pro ${asset.name}.`);
+  }
+  // Preferuj stabilní github.com/…/releases/download/… (fallback-friendly).
+  const url = releaseDownloadUrl(tag, asset.name);
+  assertAllowedUrl(url, 'asset');
+  return {
+    version: tagVersion,
+    name: asset.name,
+    url,
+    sha256: expected,
+    tag: String(tag).startsWith('v') ? String(tag) : `v${tag}`,
+  };
+}
+
+async function lookupOfferViaHtmlFallback() {
+  const tag = await resolveLatestTagViaHtml();
+  const sumsUrl = releaseDownloadUrl(tag, 'SHA256SUMS');
+  const { parsed } = await fetchSHA256SumsText(sumsUrl);
+  return offerFromHashes(tag, parsed);
+}
+
+async function lookupOffer({ bypassCache = false } = {}) {
+  // Krátká cache (paměť + disk), ať opakované kontroly nespálí API kvótu.
+  // Manuální kontrola cache obejde.
+  if (!bypassCache) {
+    if (memoryCache && Date.now() - memoryCache.at < CACHE_TTL_MS) {
+      return memoryCache.offer;
+    }
+    const disk = loadDiskCache();
+    if (disk && Object.prototype.hasOwnProperty.call(disk, 'offer')) {
+      memoryCache = { at: disk.at, offer: disk.offer };
+      return disk.offer;
+    }
+  }
+
+  let apiError = null;
+  try {
+    const offer = await lookupOfferViaApi();
+    memoryCache = { at: Date.now(), offer };
+    saveDiskCache({ offer });
+    return offer;
+  } catch (err) {
+    apiError = err;
+    console.warn('[updater] API selhalo, zkouším HTML/download fallback:', err.message || err);
+  }
+
+  try {
+    const offer = await lookupOfferViaHtmlFallback();
+    memoryCache = { at: Date.now(), offer };
+    saveDiskCache({ offer });
+    return offer;
+  } catch (fallbackErr) {
+    // Když máme ještě platnou starší cache mimo TTL? — ne, TTL už vypršela.
+    if (apiError?.code === 'RATE_LIMIT') {
+      throw new Error(
+        `${apiError.message}\nFallback také selhal: ${fallbackErr.message || fallbackErr}`,
+      );
+    }
+    throw new Error(
+      `Kontrola aktualizace selhala.\nAPI: ${apiError?.message || apiError}\nFallback: ${fallbackErr.message || fallbackErr}`,
+    );
+  }
 }
 
 function rmrf(p) {
@@ -242,7 +442,6 @@ function assertPathInside(target, workspace) {
 }
 
 function safeExtractZip(zipPath, destDir) {
-  // Python zipfile s ochranou proti zip-slip (stejný princip jako MP3Joiner).
   execFileSync(
     'python3',
     [
@@ -398,14 +597,9 @@ async function runCheck({ interactive }) {
 
     let offer;
     try {
-      offer = await lookupOffer();
+      offer = await lookupOffer({ bypassCache: interactive });
     } catch (err) {
-      if (interactive) {
-        dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
-      } else {
-        // Background: jasná chyba jen když je novější release rozbitý (SHA/asset).
-        dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
-      }
+      dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
       return;
     }
 
@@ -472,7 +666,6 @@ async function runCheck({ interactive }) {
 function setupAutoUpdater() {
   if (configured) return;
   configured = true;
-  // Žádný electron-updater / žádný ambient token.
 }
 
 function scheduleUpdateCheck(delayMs = 5000) {
@@ -509,6 +702,8 @@ module.exports = {
   checkForUpdatesManual,
   addUpdateMenu,
   lookupOffer,
+  lookupOfferViaHtmlFallback,
   githubData,
-  parseSHA256Sums,
+  isRateLimitResponse,
+  UPDATE_REPO_FULL,
 };

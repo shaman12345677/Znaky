@@ -6,7 +6,7 @@
 # Použití:
 #   cd /path/to/Znaky
 #   git checkout cursor/security-fixes-znaky-0fcb && git pull
-#   ./scripts/mac-release-upload.sh 1.0.2
+#   ./scripts/mac-release-upload.sh 1.0.3
 #
 # Volitelné env:
 #   SKIP_NOTARIZE=1          — jen codesign; asset BEZ „-notarized“
