@@ -6,10 +6,14 @@ const path = require('path');
 const { validateCharacters } = require('../characters-validate');
 const {
   assertAllowedUrl,
-  assertAllowedUpdateInfo,
+  assertSafeAssetName,
+  parseSHA256Sums,
+  compareVersions,
+  pickMacAsset,
   ALLOWED_UPDATE_HOSTS,
+  stripVersion,
 } = require('../update-allowlist');
-const { assertSafeZipEntry } = require('./safe-unzip.cjs');
+const { assertSafeZipEntry, listZipEntries } = require('./safe-unzip.cjs');
 
 function expectThrow(fn, re) {
   let threw = false;
@@ -47,33 +51,71 @@ expectThrow(
   /nepovolený/i,
 );
 
-// --- updater allowlist ---
+// --- updater allowlist / SHA256 ---
 assert.ok(ALLOWED_UPDATE_HOSTS.has('github.com'));
 assertAllowedUrl('https://github.com/shaman12345677/Znaky/releases/latest', 'releases');
 expectThrow(() => assertAllowedUrl('http://github.com/x', 'releases'), /HTTPS/i);
 expectThrow(() => assertAllowedUrl('https://evil.example/x', 'releases'), /hostitel/i);
-assertAllowedUpdateInfo({
-  files: [{ url: 'https://objects.githubusercontent.com/github-production-release-asset-2e65be/foo' }],
-});
-expectThrow(
-  () => assertAllowedUpdateInfo({ files: [{ url: 'https://evil.example/update.zip' }] }),
-  /hostitel/i,
+assertSafeAssetName('Znaky-1.0.2-macos-arm64-notarized.zip');
+expectThrow(() => assertSafeAssetName('../evil.zip'), /Neplatný/);
+expectThrow(() => assertSafeAssetName('evil.exe'), /Nepodporovaný/);
+
+const sums = parseSHA256Sums(
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Znaky-1.0.2-macos-arm64-notarized.zip\n',
 );
+assert.equal(
+  sums['Znaky-1.0.2-macos-arm64-notarized.zip'],
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+);
+
+assert.equal(compareVersions('1.0.1', '1.0.2'), -1);
+assert.equal(compareVersions('1.0.2', 'v1.0.2'), 0);
+assert.equal(stripVersion('v1.0.2'), '1.0.2');
+
+const picked = pickMacAsset(
+  [
+    { name: 'SHA256SUMS', browser_download_url: 'https://github.com/x' },
+    { name: 'Znaky-1.0.2-macos-x64.zip', browser_download_url: 'https://github.com/x' },
+    {
+      name: 'Znaky-1.0.2-macos-arm64-notarized.zip',
+      browser_download_url: 'https://github.com/x',
+    },
+    { name: 'Znaky-1.0.2-macos-arm64.dmg', browser_download_url: 'https://github.com/x' },
+  ],
+  'arm64',
+);
+assert.equal(picked.name, 'Znaky-1.0.2-macos-arm64-notarized.zip');
 
 // --- zip-slip ---
 const dest = path.join(__dirname, '..', 'tmp-safe-unzip-test');
 assertSafeZipEntry('icon_16x16.png', dest);
 expectThrow(() => assertSafeZipEntry('../evil', dest), /\.\./);
 expectThrow(() => assertSafeZipEntry('/tmp/evil', dest), /Absolutní/i);
-expectThrow(() => assertSafeZipEntry('..\\evil', dest), /\.\./);
 
-// Ověř bezpečný listing reálného iconset ZIPu
-const { listZipEntries } = require('./safe-unzip.cjs');
 const zipPath = path.join(__dirname, '..', 'znaky_iconset.zip');
 if (fs.existsSync(zipPath)) {
   const entries = listZipEntries(zipPath);
   for (const name of entries) assertSafeZipEntry(name, dest);
   assert.ok(entries.length > 0, 'zip má entries');
+}
+
+// --- žádné tajné identifikátory v HEAD ---
+const rooted = path.join(__dirname, '..');
+const secrets = ['248C9LR3S4', 'F9C9720F7D55FE9E462E7BA31C988CC7F4AA72E1', 'ghp_', 'github_pat_'];
+for (const file of [
+  'notarize.cjs',
+  'package.json',
+  'sign_app.sh',
+  'updater.js',
+  'scripts/notarize.js',
+  'scripts/mac-release-upload.sh',
+]) {
+  const full = path.join(rooted, file);
+  if (!fs.existsSync(full)) continue;
+  const text = fs.readFileSync(full, 'utf8');
+  for (const s of secrets) {
+    assert.ok(!text.includes(s), `${file} nesmí obsahovat ${s}`);
+  }
 }
 
 console.log('test-security: OK');

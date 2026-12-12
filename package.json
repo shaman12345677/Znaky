@@ -1,19 +1,17 @@
 {
   "name": "znaky",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Aplikace pro prohlížení a správu speciálních znaků",
   "repository": {
     "type": "git",
     "url": "https://github.com/shaman12345677/Znaky.git"
   },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
-  },
   "author": "Tomáš Samek",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder -mw --x64 --arm64",
+    "dist": "electron-builder --mac --arm64",
+    "dist:all": "electron-builder -mw --x64 --arm64",
     "test:security": "node --check main.js && node --check update-allowlist.js && node --check preload.js && node --check characters-validate.js && node --check notarize.cjs && node scripts/test-security.js"
   },
   "build": {
@@ -24,14 +22,7 @@
     "directories": {
       "output": "/tmp/Znaky-dist"
     },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "shaman12345677",
-        "repo": "Znaky",
-        "releaseType": "release"
-      }
-    ],
+    "publish": null,
     "mac": {
       "category": "public.app-category.utilities",
       "hardenedRuntime": true,
@@ -44,19 +35,17 @@
         {
           "target": "dmg",
           "arch": [
-            "x64",
             "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "x64",
             "arm64"
           ]
         }
       ],
-      "artifactName": "Znaky-${version}-${arch}.${ext}"
+      "artifactName": "Znaky-${version}-macos-${arch}.${ext}"
     },
     "win": {
       "icon": "build/icon.png",

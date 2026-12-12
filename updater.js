@@ -1,168 +1,489 @@
+'use strict';
+
 const { app, dialog, Menu, MenuItem, shell } = require('electron');
-const { execFileSync } = require('child_process');
-const path = require('path');
+const https = require('https');
+const http = require('http');
+const { URL } = require('url');
 const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const {
-  UPDATE_OWNER,
-  UPDATE_REPO,
+  RELEASES_API,
   RELEASES_URL,
-  ALLOWED_UPDATE_HOSTS,
+  EXPECTED_TEAM_ID,
+  EXPECTED_BUNDLE_ID,
   assertAllowedUrl,
-  assertAllowedUpdateInfo,
+  assertSafeAssetName,
+  parseSHA256Sums,
+  stripVersion,
+  compareVersions,
+  currentArch,
+  pickMacAsset,
 } = require('./update-allowlist');
 
-let autoUpdater;
-function getAutoUpdater() {
-  if (!autoUpdater) {
-    ({ autoUpdater } = require('electron-updater'));
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
-    autoUpdater.allowDowngrade = false;
-    autoUpdater.allowPrerelease = false;
-  }
-  return autoUpdater;
-}
+const USER_AGENT = 'Znaky-UpdateCheck/1.0';
 
 let configured = false;
-let manualCheck = false;
+let busy = false;
 
-function verifyDownloadedUpdate() {
-  if (process.platform !== 'darwin') return;
-  try {
-    const appPath = app.getAppPath();
-    let bundle = appPath;
-    if (bundle.includes('.app/')) {
-      bundle = bundle.slice(0, bundle.indexOf('.app/') + 4);
-    }
-    if (fs.existsSync(bundle) && bundle.endsWith('.app')) {
-      execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], {
-        stdio: 'pipe',
-      });
-    }
-  } catch (err) {
-    throw new Error(
-      `Ověření podpisu aplikace selhalo: ${err.message || err}`,
+function publicHeaders(accept) {
+  return {
+    'User-Agent': USER_AGENT,
+    Accept: accept,
+    // Explicitně bez Authorization — ambient GH_TOKEN/GITHUB_TOKEN u veřejného repa dělá 401.
+  };
+}
+
+function requestOnce(rawUrl, { accept, method = 'GET' } = {}) {
+  const url = assertAllowedUrl(rawUrl, 'request');
+  const lib = url.protocol === 'https:' ? https : http;
+  const headers = publicHeaders(accept || 'application/vnd.github+json');
+  // Nikdy neposílej Authorization (ani z env).
+  delete headers.Authorization;
+  delete headers.authorization;
+
+  return new Promise((resolve, reject) => {
+    const req = lib.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port || undefined,
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({
+            statusCode: res.statusCode || 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+            url: res.url || rawUrl,
+          });
+        });
+      },
     );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/**
+ * Veřejný GitHub fetch: žádný ambient token; při 401/403 retry anonymně.
+ */
+async function githubData(rawUrl, accept) {
+  let res = await requestOnce(rawUrl, { accept });
+  if (res.statusCode === 401 || res.statusCode === 403) {
+    res = await requestOnce(rawUrl, { accept });
+    if (res.statusCode === 401 || res.statusCode === 403) {
+      throw new Error(
+        `GitHub auth selhala (HTTP ${res.statusCode}). Repozitář je veřejný — updater nepoužívá token. Zkontroluj síť / rate limit.`,
+      );
+    }
+  }
+  if (res.statusCode !== 200) {
+    throw new Error(`GitHub odpověděl ${res.statusCode} při načítání release.`);
+  }
+  return res.body;
+}
+
+function downloadToFile(rawUrl, destPath) {
+  return new Promise((resolve, reject) => {
+    const start = (urlString, redirectsLeft) => {
+      let url;
+      try {
+        url = assertAllowedUrl(urlString, 'download');
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      const lib = url.protocol === 'https:' ? https : http;
+      const headers = publicHeaders('application/octet-stream');
+      delete headers.Authorization;
+      delete headers.authorization;
+      const req = lib.get(
+        {
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port || undefined,
+          path: `${url.pathname}${url.search}`,
+          headers,
+        },
+        (res) => {
+          const code = res.statusCode || 0;
+          if ([301, 302, 303, 307, 308].includes(code) && res.headers.location) {
+            res.resume();
+            if (redirectsLeft <= 0) {
+              reject(new Error('Příliš mnoho redirectů při stahování.'));
+              return;
+            }
+            start(res.headers.location, redirectsLeft - 1);
+            return;
+          }
+          if (code === 401 || code === 403) {
+            res.resume();
+            // Retry anonymně jednou od původní URL.
+            if (redirectsLeft >= 5) {
+              start(rawUrl, 4);
+              return;
+            }
+            reject(
+              new Error(
+                `Stažení selhalo (HTTP ${code}). Updater nepoužívá token — zkontroluj síť / rate limit.`,
+              ),
+            );
+            return;
+          }
+          if (code < 200 || code >= 300) {
+            res.resume();
+            reject(new Error(`Stažení selhalo (HTTP ${code}).`));
+            return;
+          }
+          const out = fs.createWriteStream(destPath);
+          res.pipe(out);
+          out.on('finish', () => resolve(destPath));
+          out.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+    };
+    start(rawUrl, 8);
+  });
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  const data = fs.readFileSync(filePath);
+  hash.update(data);
+  return hash.digest('hex');
+}
+
+async function loadSHA256Sums(assets) {
+  const sums = (assets || []).find((a) => String(a.name || '').toUpperCase() === 'SHA256SUMS');
+  if (!sums) {
+    throw new Error('Release postrádá soubor SHA256SUMS. Bez něj update odmítám.');
+  }
+  const url = sums.browser_download_url;
+  assertAllowedUrl(url, 'SHA256SUMS');
+  const body = await githubData(url, 'application/octet-stream');
+  const text = body.toString('utf8');
+  const parsed = parseSHA256Sums(text);
+  if (!Object.keys(parsed).length) {
+    throw new Error('SHA256SUMS je prázdný nebo ve špatném formátu.');
+  }
+  return parsed;
+}
+
+async function lookupOffer() {
+  const body = await githubData(RELEASES_API, 'application/vnd.github+json');
+  const release = JSON.parse(body.toString('utf8'));
+  const tagVersion = stripVersion(release.tag_name);
+  const current = app.getVersion();
+  if (compareVersions(current, tagVersion) >= 0) return null;
+
+  const hashes = await loadSHA256Sums(release.assets || []);
+  const asset = pickMacAsset(release.assets || [], currentArch());
+  if (!asset) {
+    throw new Error(
+      `Je dostupná verze ${tagVersion}, ale release nemá vhodný macOS asset (notarizovaný .zip/.dmg, ideálně arm64).`,
+    );
+  }
+  assertSafeAssetName(asset.name);
+  const expected = hashes[asset.name] || hashes[String(asset.name).toLowerCase()];
+  if (!expected) {
+    throw new Error(`Je dostupná verze ${tagVersion}, ale chybí SHA256SUMS pro ${asset.name}.`);
+  }
+  assertAllowedUrl(asset.browser_download_url, 'asset');
+  return {
+    version: tagVersion,
+    name: asset.name,
+    url: asset.browser_download_url,
+    sha256: expected,
+  };
+}
+
+function rmrf(p) {
+  fs.rmSync(p, { recursive: true, force: true });
+}
+
+function findApp(dir, expectedName = 'Znaky.app') {
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === expectedName) return full;
+        stack.push(full);
+      }
+    }
+  }
+  return null;
+}
+
+function assertPathInside(target, workspace) {
+  const resolvedTarget = fs.realpathSync(target);
+  const resolvedWorkspace = fs.realpathSync(workspace);
+  if (
+    resolvedTarget !== resolvedWorkspace &&
+    !resolvedTarget.startsWith(resolvedWorkspace + path.sep)
+  ) {
+    throw new Error('Cesta aktualizace opouští pracovní adresář.');
+  }
+}
+
+function safeExtractZip(zipPath, destDir) {
+  // Python zipfile s ochranou proti zip-slip (stejný princip jako MP3Joiner).
+  execFileSync(
+    'python3',
+    [
+      '-c',
+      `
+import os, sys, zipfile
+src, dest = sys.argv[1], sys.argv[2]
+os.makedirs(dest, exist_ok=True)
+with zipfile.ZipFile(src) as zf:
+    for info in zf.infolist():
+        name = info.filename.replace('\\\\', '/')
+        parts = [p for p in name.split('/') if p not in ('', '.')]
+        if name.startswith('/') or any(p == '..' for p in parts):
+            raise SystemExit('unsafe path: ' + name)
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            raise SystemExit('symlink forbidden: ' + name)
+    for info in zf.infolist():
+        target = os.path.realpath(os.path.join(dest, info.filename))
+        root = os.path.realpath(dest)
+        if not (target == root or target.startswith(root + os.sep)):
+            raise SystemExit('escape: ' + info.filename)
+        if info.is_dir() or info.filename.endswith('/'):
+            os.makedirs(target, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with zf.open(info, 'r') as src_f, open(target, 'wb') as out_f:
+            out_f.write(src_f.read())
+`,
+      zipPath,
+      destDir,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+}
+
+function verifyCodeSignature(appPath) {
+  execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'pipe' });
+  let details = '';
+  try {
+    details = execFileSync('codesign', ['-dv', '--verbose=2', appPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (err) {
+    details = `${err.stderr || ''}${err.stdout || ''}`;
+  }
+  if (!details.includes(`TeamIdentifier=${EXPECTED_TEAM_ID}`)) {
+    throw new Error('Aktualizace nemá očekávaný Team ID.');
+  }
+  const infoPlist = path.join(appPath, 'Contents', 'Info.plist');
+  if (fs.existsSync(infoPlist)) {
+    const plist = fs.readFileSync(infoPlist, 'utf8');
+    if (!plist.includes(`<string>${EXPECTED_BUNDLE_ID}</string>`)) {
+      throw new Error('Aktualizace má neočekávané bundle ID.');
+    }
+  }
+  try {
+    execFileSync('spctl', ['--assess', '--type', 'execute', '--verbose', appPath], {
+      stdio: 'pipe',
+    });
+  } catch {
+    throw new Error(
+      'Gatekeeper odmítl aktualizaci (chybí notarizace nebo důvěryhodný podpis).',
+    );
+  }
+}
+
+function unpackedApp(packagePath, workDir) {
+  const lower = packagePath.toLowerCase();
+  if (lower.endsWith('.zip')) {
+    const dest = path.join(workDir, 'unzipped');
+    fs.mkdirSync(dest, { recursive: true });
+    safeExtractZip(packagePath, dest);
+    const appPath = findApp(dest);
+    if (!appPath) throw new Error('V zipu není Znaky.app.');
+    assertPathInside(appPath, dest);
+    return appPath;
+  }
+  if (lower.endsWith('.dmg')) {
+    const mount = path.join(workDir, 'mnt');
+    fs.mkdirSync(mount, { recursive: true });
+    execFileSync(
+      'hdiutil',
+      ['attach', packagePath, '-nobrowse', '-readonly', '-mountpoint', mount],
+      { stdio: 'pipe' },
+    );
+    try {
+      const appPath = findApp(mount);
+      if (!appPath) throw new Error('V balíčku není Znaky.app.');
+      assertPathInside(appPath, mount);
+      const copy = path.join(workDir, 'Znaky.app');
+      execFileSync('ditto', [appPath, copy], { stdio: 'pipe' });
+      return copy;
+    } finally {
+      try {
+        execFileSync('hdiutil', ['detach', mount, '-force'], { stdio: 'pipe' });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  throw new Error('Nepodporovaný typ balíčku.');
+}
+
+async function installOffer(offer) {
+  if (process.platform !== 'darwin') {
+    throw new Error('Automatická instalace je jen na macOS. Otevři stránku se stažením.');
+  }
+  assertAllowedUrl(offer.url, 'asset');
+  assertSafeAssetName(offer.name);
+
+  const work = path.join(
+    app.getPath('temp'),
+    `znaky-update-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  );
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    const packagePath = path.join(work, offer.name);
+    await downloadToFile(offer.url, packagePath);
+    const actual = sha256File(packagePath);
+    if (actual.toLowerCase() !== offer.sha256.toLowerCase()) {
+      throw new Error(`SHA-256 nesedí.\nOčekáváno: ${offer.sha256}\nSpočteno: ${actual}`);
+    }
+    const source = unpackedApp(packagePath, work);
+    verifyCodeSignature(source);
+
+    const downloads = app.getPath('downloads');
+    const dest = path.join(downloads, `Znaky-${offer.version}.app`);
+    rmrf(dest);
+    execFileSync('ditto', [source, dest], { stdio: 'pipe' });
+    verifyCodeSignature(dest);
+    return dest;
+  } finally {
+    rmrf(work);
+  }
+}
+
+async function runCheck({ interactive }) {
+  if (busy) return;
+  busy = true;
+  try {
+    if (!app.isPackaged && interactive) {
+      dialog.showMessageBox({
+        type: 'info',
+        title: 'Aktualizace',
+        message: 'Kontrola funguje jen v nainstalované aplikaci.',
+        buttons: ['OK'],
+      });
+      return;
+    }
+    if (!app.isPackaged) return;
+
+    let offer;
+    try {
+      offer = await lookupOffer();
+    } catch (err) {
+      if (interactive) {
+        dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
+      } else {
+        // Background: jasná chyba jen když je novější release rozbitý (SHA/asset).
+        dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
+      }
+      return;
+    }
+
+    if (!offer) {
+      if (interactive) {
+        dialog.showMessageBox({
+          type: 'info',
+          title: 'Aktualizace',
+          message: 'Máš nejnovější verzi.',
+          detail: `Aktuální verze: ${app.getVersion()}`,
+          buttons: ['OK'],
+        });
+      }
+      return;
+    }
+
+    if (process.platform !== 'darwin') {
+      const result = await dialog.showMessageBox({
+        type: 'info',
+        title: 'Dostupná aktualizace',
+        message: `Je dostupná nová verze ${offer.version}.`,
+        detail: 'Automatická instalace je jen na macOS. Otevři stránku se stažením.',
+        buttons: ['Otevřít stahování', 'Později'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (result.response === 0) {
+        const url = `${RELEASES_URL}/latest`;
+        assertAllowedUrl(url, 'releases');
+        await shell.openExternal(url);
+      }
+      return;
+    }
+
+    const result = await dialog.showMessageBox({
+      type: 'info',
+      title: 'Dostupná aktualizace',
+      message: `Je dostupná verze ${offer.version} (${offer.name}).`,
+      detail: 'Stáhnu balíček, ověřím SHA-256 + podpis/Gatekeeper a uložím .app do Downloads.',
+      buttons: ['Stáhnout', 'Později'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (result.response !== 0) return;
+
+    try {
+      const delivered = await installOffer(offer);
+      shell.showItemInFolder(delivered);
+      dialog.showMessageBox({
+        type: 'info',
+        title: 'Aktualizace připravena',
+        message: `Verze ${offer.version} ověřena (SHA-256 + codesign/Gatekeeper).`,
+        detail: `Přetáhněte ${path.basename(delivered)} do Applications.`,
+        buttons: ['OK'],
+      });
+    } catch (err) {
+      dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
+    }
+  } finally {
+    busy = false;
   }
 }
 
 function setupAutoUpdater() {
   if (configured) return;
   configured = true;
-  if (!app.isPackaged) return;
-
-  const updater = getAutoUpdater();
-  updater.setFeedURL({
-    provider: 'github',
-    owner: UPDATE_OWNER,
-    repo: UPDATE_REPO,
-  });
-
-  updater.on('update-available', (info) => {
-    try {
-      assertAllowedUpdateInfo(info);
-    } catch (err) {
-      console.error('[updater] odmítnuta update info:', err);
-      dialog.showErrorBox('Aktualizace odmítnuta', err.message || String(err));
-      return;
-    }
-
-    const version = info?.version || '?';
-    const canInstall = process.platform === 'darwin';
-    dialog
-      .showMessageBox({
-        type: 'info',
-        title: 'Dostupná aktualizace',
-        message: `Je dostupná nová verze ${version}.`,
-        detail: canInstall
-          ? 'Chceš ji stáhnout a nainstalovat? Po stažení se aplikace restartuje.'
-          : 'Automatická instalace je jen na macOS. Otevři stránku se stažením.',
-        buttons: canInstall ? ['Ano', 'Ne'] : ['Otevřít stahování', 'Později'],
-        defaultId: 0,
-        cancelId: 1,
-      })
-      .then((result) => {
-        if (result.response !== 0) return;
-        if (canInstall) {
-          updater.downloadUpdate().catch((err) => {
-            console.error('[updater]', err);
-            dialog.showErrorBox('Chyba stahování', err.message || String(err));
-          });
-        } else {
-          const url = `${RELEASES_URL}/latest`;
-          try {
-            assertAllowedUrl(url, 'releases');
-            shell.openExternal(url);
-          } catch (err) {
-            dialog.showErrorBox('Odkaz odmítnut', err.message || String(err));
-          }
-        }
-      });
-  });
-
-  updater.on('update-not-available', () => {
-    if (!manualCheck) return;
-    manualCheck = false;
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Aktualizace',
-      message: 'Máš nejnovější verzi.',
-      detail: `Aktuální verze: ${app.getVersion()}`,
-      buttons: ['OK'],
-    });
-  });
-
-  updater.on('update-downloaded', () => {
-    try {
-      verifyDownloadedUpdate();
-    } catch (err) {
-      console.error('[updater]', err);
-      dialog.showErrorBox('Aktualizace odmítnuta', err.message || String(err));
-      return;
-    }
-    dialog
-      .showMessageBox({
-        type: 'info',
-        title: 'Aktualizace připravena',
-        message: 'Aktualizace byla stažena.',
-        detail: 'Aplikace se teď restartuje a nainstaluje novou verzi.',
-        buttons: ['OK'],
-      })
-      .then(() => updater.quitAndInstall());
-  });
-
-  updater.on('error', (err) => {
-    console.error('[updater]', err);
-    if (!manualCheck) return;
-    manualCheck = false;
-    dialog.showErrorBox(
-      'Chyba aktualizace',
-      `Nepodařilo se zkontrolovat aktualizace.\n\n${err.message || err}`,
-    );
-  });
+  // Žádný electron-updater / žádný ambient token.
 }
 
 function scheduleUpdateCheck(delayMs = 5000) {
   if (!app.isPackaged) return;
   setTimeout(() => {
-    manualCheck = false;
-    getAutoUpdater().checkForUpdates().catch((err) => console.error('[updater]', err));
+    runCheck({ interactive: false }).catch((err) => console.error('[updater]', err));
   }, delayMs);
 }
 
 function checkForUpdatesManual() {
-  if (!app.isPackaged) {
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Aktualizace',
-      message: 'Kontrola funguje jen v nainstalované aplikaci.',
-      buttons: ['OK'],
-    });
-    return;
-  }
-  manualCheck = true;
-  getAutoUpdater().checkForUpdates().catch((err) => {
-    manualCheck = false;
+  runCheck({ interactive: true }).catch((err) => {
     dialog.showErrorBox('Chyba aktualizace', err.message || String(err));
   });
 }
@@ -187,9 +508,7 @@ module.exports = {
   scheduleUpdateCheck,
   checkForUpdatesManual,
   addUpdateMenu,
-  assertAllowedUrl,
-  assertAllowedUpdateInfo,
-  ALLOWED_UPDATE_HOSTS,
-  UPDATE_OWNER,
-  UPDATE_REPO,
+  lookupOffer,
+  githubData,
+  parseSHA256Sums,
 };
