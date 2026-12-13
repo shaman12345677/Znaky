@@ -85,11 +85,24 @@ const picked = pickMacAsset(
       name: 'Znaky-1.0.2-macos-arm64-notarized.zip',
       browser_download_url: 'https://github.com/x',
     },
-    { name: 'Znaky-1.0.2-macos-arm64.dmg', browser_download_url: 'https://github.com/x' },
+    {
+      name: 'Znaky-1.0.2-macos-arm64-notarized.dmg',
+      browser_download_url: 'https://github.com/x',
+    },
   ],
   'arm64',
 );
-assert.equal(picked.name, 'Znaky-1.0.2-macos-arm64-notarized.zip');
+assert.equal(picked.name, 'Znaky-1.0.2-macos-arm64-notarized.dmg');
+
+// DMG má přednost před zip (framework symlinky)
+const preferDmg = pickMacAsset(
+  [
+    { name: 'Znaky-1.0.5-macos-arm64-notarized.zip', browser_download_url: 'https://github.com/x' },
+    { name: 'Znaky-1.0.5-macos-arm64-notarized.dmg', browser_download_url: 'https://github.com/x' },
+  ],
+  'arm64',
+);
+assert.equal(preferDmg.name, 'Znaky-1.0.5-macos-arm64-notarized.dmg');
 
 assert.equal(
   releaseDownloadUrl('v1.0.2', 'SHA256SUMS'),

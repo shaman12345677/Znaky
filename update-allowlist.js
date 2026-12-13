@@ -180,8 +180,10 @@ function currentArch() {
 function rankAsset(name, arch) {
   const lower = String(name).toLowerCase();
   let score = 0;
-  if (lower.endsWith('.zip')) score += 30;
-  if (lower.endsWith('.dmg')) score += 20;
+  // DMG přes hdiutil+ditto zvládá framework symlinky; zip vyžaduje safeExtractZip.
+  // Preferuj DMG, ať starší klienty s přísným zip extractem nepadají.
+  if (lower.endsWith('.dmg')) score += 30;
+  if (lower.endsWith('.zip')) score += 20;
   if (lower.includes('notarized') || lower.includes('notarised')) score += 15;
   if (arch === 'arm64' && (lower.includes('arm64') || lower.includes('aarch64'))) score += 40;
   if (arch === 'x64' && (lower.includes('x64') || lower.includes('x86_64') || lower.includes('intel'))) {

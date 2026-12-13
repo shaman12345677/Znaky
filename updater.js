@@ -29,7 +29,7 @@ const {
   pickMacAsset,
 } = require('./update-allowlist');
 
-const USER_AGENT = 'Znaky-UpdateCheck/1.0.4';
+const USER_AGENT = 'Znaky-UpdateCheck/1.0.5';
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
 let configured = false;
@@ -465,34 +465,82 @@ function assertPathInside(target, workspace) {
 }
 
 function safeExtractZip(zipPath, destDir) {
+  // Electron .app má framework symlinky (Versions/Current atd.) — povolit jen
+  // ty, jejichž target zůstane uvnitř dest (žádný absolute / .. escape).
   execFileSync(
     'python3',
     [
       '-c',
       `
-import os, sys, zipfile
+import os, sys, zipfile, stat
 src, dest = sys.argv[1], sys.argv[2]
 os.makedirs(dest, exist_ok=True)
+root = os.path.realpath(dest)
+
+def safe_join(base, name):
+    name = name.replace('\\\\', '/')
+    parts = [p for p in name.split('/') if p not in ('', '.')]
+    if name.startswith('/') or any(p == '..' for p in parts):
+        raise SystemExit('unsafe path: ' + name)
+    joined = os.path.realpath(os.path.join(base, *parts)) if parts else os.path.realpath(base)
+    if not (joined == root or joined.startswith(root + os.sep)):
+        raise SystemExit('escape: ' + name)
+    return joined, parts
+
 with zipfile.ZipFile(src) as zf:
+    # 1) validace všech entries (včetně symlink targetů)
     for info in zf.infolist():
         name = info.filename.replace('\\\\', '/')
-        parts = [p for p in name.split('/') if p not in ('', '.')]
-        if name.startswith('/') or any(p == '..' for p in parts):
-            raise SystemExit('unsafe path: ' + name)
+        safe_join(dest, name)
         mode = (info.external_attr >> 16) & 0o170000
         if mode == 0o120000:
-            raise SystemExit('symlink forbidden: ' + name)
+            link = zf.read(info).decode('utf-8', 'surrogateescape')
+            if link.startswith('/') or link.startswith('\\\\') or any(
+                p == '..' for p in link.replace('\\\\', '/').split('/')
+            ):
+                raise SystemExit('symlink escape: ' + name + ' -> ' + link)
+            parent_parts = [p for p in name.split('/') if p not in ('', '.')][:-1]
+            parent = os.path.join(dest, *parent_parts) if parent_parts else dest
+            resolved = os.path.realpath(os.path.join(parent, link))
+            if not (resolved == root or resolved.startswith(root + os.sep)):
+                raise SystemExit('symlink escape: ' + name + ' -> ' + link)
+
+    # 2) extract: nejdřív adresáře/soubory, pak symlinky (target musí existovat)
+    files = []
+    links = []
     for info in zf.infolist():
-        target = os.path.realpath(os.path.join(dest, info.filename))
-        root = os.path.realpath(dest)
-        if not (target == root or target.startswith(root + os.sep)):
-            raise SystemExit('escape: ' + info.filename)
-        if info.is_dir() or info.filename.endswith('/'):
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            links.append(info)
+        else:
+            files.append(info)
+
+    for info in files:
+        name = info.filename.replace('\\\\', '/')
+        target, parts = safe_join(dest, name)
+        if info.is_dir() or name.endswith('/'):
             os.makedirs(target, exist_ok=True)
             continue
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with zf.open(info, 'r') as src_f, open(target, 'wb') as out_f:
             out_f.write(src_f.read())
+        mode = (info.external_attr >> 16) & 0o777
+        if mode:
+            try:
+                os.chmod(target, mode)
+            except OSError:
+                pass
+
+    for info in links:
+        name = info.filename.replace('\\\\', '/')
+        link = zf.read(info).decode('utf-8', 'surrogateescape')
+        parts = [p for p in name.split('/') if p not in ('', '.')]
+        parent = os.path.join(dest, *parts[:-1]) if len(parts) > 1 else dest
+        os.makedirs(parent, exist_ok=True)
+        dest_link = os.path.join(parent, parts[-1])
+        if os.path.lexists(dest_link):
+            os.unlink(dest_link)
+        os.symlink(link, dest_link)
 `,
       zipPath,
       destDir,
