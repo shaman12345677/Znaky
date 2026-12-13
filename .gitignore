@@ -6,5 +6,7 @@ dist/
 private.key
 *.p12
 *.pem
+*.p8
 *.certSigningRequest
+build/AuthKey_*.p8
 scripts/store_credentials.sh

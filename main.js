@@ -1,16 +1,20 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const { setupAutoUpdater, scheduleUpdateCheck, addUpdateMenu } = require('./updater');
+const { validateCharacters } = require('./characters-validate');
 const path = require('path');
 const fs = require('fs');
 const userDataPath = app.getPath('userData');
-const filePath = path.join(userDataPath, 'characters.json');
 
 function createWindow () {
   const win = new BrowserWindow({
     width: 1000,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
     },
     icon: path.join(__dirname, 'znaky.icns')
   });
@@ -19,19 +23,37 @@ function createWindow () {
 }
 
 app.whenReady().then(() => {
+  // Odepři kamera/mikrofon a další citlivá oprávnění (aplikace je nepotřebuje).
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    const denied = new Set([
+      'media',
+      'microphone',
+      'camera',
+      'geolocation',
+      'notifications',
+      'mediaKeySystem',
+      'pointerLock',
+      'openExternal',
+    ]);
+    callback(!denied.has(permission));
+  });
+
   createWindow();
   setupAutoUpdater();
   addUpdateMenu();
   scheduleUpdateCheck();
 });
 
-ipcMain.on('save-characters', (event, data) => {
+ipcMain.handle('save-characters', (_event, data) => {
   const filePath = path.join(userDataPath, 'characters.json');
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    const sanitized = validateCharacters(data);
+    fs.writeFileSync(filePath, JSON.stringify(sanitized, null, 2), 'utf-8');
     console.log('[Znaky] characters.json uložen do:', filePath);
+    return { ok: true };
   } catch (error) {
     console.error('[Znaky] Chyba při ukládání:', error);
+    return { ok: false, error: error.message || String(error) };
   }
 });
 
@@ -39,11 +61,12 @@ ipcMain.handle('load-characters', () => {
   const userFilePath = path.join(userDataPath, 'characters.json');
   try {
     if (fs.existsSync(userFilePath)) {
-      return JSON.parse(fs.readFileSync(userFilePath, 'utf-8'));
-    } else {
-      const defaultPath = path.join(__dirname, 'characters.json');
-      return JSON.parse(fs.readFileSync(defaultPath, 'utf-8'));
+      const parsed = JSON.parse(fs.readFileSync(userFilePath, 'utf-8'));
+      return validateCharacters(parsed);
     }
+    const defaultPath = path.join(__dirname, 'characters.json');
+    const parsed = JSON.parse(fs.readFileSync(defaultPath, 'utf-8'));
+    return validateCharacters(parsed);
   } catch (err) {
     console.error('[Znaky] Chyba při načítání:', err);
     return [];
